@@ -68,6 +68,9 @@ type Node struct {
 	IncludePath string
 	// Optional marks an "include?" directive that must not fail when missing.
 	Optional bool
+	// Prefix is the optional namespace segment from "prefix NAME" on an
+	// include. An empty string means the include adds no prefix of its own.
+	Prefix string
 }
 
 // Document is the parsed representation of one template file.

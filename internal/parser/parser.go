@@ -151,9 +151,26 @@ func (p *parser) parseInclude(text string, pos diagnostic.Position) (Node, error
 	if rest == "" {
 		return Node{}, diagnostic.Atf(diagnostic.ErrInvalidInclude, pos, text, "include requires a path")
 	}
-	path, err := unquotePath(rest)
+	path, remainder, err := splitIncludePath(rest)
 	if err != nil {
 		return Node{}, diagnostic.Atf(diagnostic.ErrInvalidInclude, pos, text, "%s", err)
+	}
+	prefix := ""
+	if remainder != "" {
+		if remainder[0] != ' ' && remainder[0] != '\t' {
+			return Node{}, diagnostic.Atf(diagnostic.ErrInvalidInclude, pos, text,
+				"expected whitespace before an include option")
+		}
+		fields := strings.Fields(remainder)
+		if len(fields) != 2 || fields[0] != "prefix" {
+			return Node{}, diagnostic.Atf(diagnostic.ErrInvalidInclude, pos, text,
+				"unsupported include option; only 'prefix NAME' is allowed")
+		}
+		prefix = fields[1]
+		if !validKey(prefix) {
+			return Node{}, diagnostic.Atf(diagnostic.ErrInvalidInclude, pos, text,
+				"invalid include prefix %q", prefix)
+		}
 	}
 	return Node{
 		Kind:        NodeInclude,
@@ -161,5 +178,6 @@ func (p *parser) parseInclude(text string, pos diagnostic.Position) (Node, error
 		Raw:         text,
 		IncludePath: path,
 		Optional:    optional,
+		Prefix:      prefix,
 	}, nil
 }

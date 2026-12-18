@@ -77,6 +77,19 @@ go install github.com/soyacen/envmerge/cmd/envmerge@latest
 `--conflict` 提供四种策略：`local-wins`（默认，即上述规则）、`last-wins`、
 `first-wins`、`error`。
 
+## include 命名空间
+
+在 include 路径后加 `prefix NAME`，这段 include 引入的变量就会统一加上命名空间：
+
+```dotenv
+include ./template/base.env.example prefix USER
+```
+
+被引用模板中的 `HTTP_PORT=8080` 会输出为 `USER_HTTP_PORT=8080`。嵌套 include 会
+继承前缀，自己的 prefix 再与外层组合；入口模板自身不加前缀。前缀在冲突判断前
+生效，不改变值、注释或 include 路径，并可与可选 include、glob 和带引号路径一起
+使用。完整规则见 [`docs/syntax.md`](docs/syntax.md#include)。
+
 ## CI/CD
 
 ```yaml

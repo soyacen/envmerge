@@ -42,24 +42,46 @@ func treeCmd() *cli.Command {
 
 func renderTree(w io.Writer, root *resolver.ResolvedDocument, baseDir string) {
 	fmt.Fprintln(w, displayPath(root.AbsPath, baseDir))
-	renderChildren(w, root, "", baseDir, map[string]bool{root.ID: true})
+	renderChildren(w, root, "", "", baseDir, map[string]bool{treeBranchID(root.ID, ""): true})
 }
 
-func renderChildren(w io.Writer, node *resolver.ResolvedDocument, prefix, baseDir string, expanded map[string]bool) {
-	for i, child := range node.Includes {
-		last := i == len(node.Includes)-1
+func treeBranchID(id, namespace string) string {
+	return id + "\x00" + namespace
+}
+
+func childNamespace(parent, local string) string {
+	switch {
+	case local == "":
+		return parent
+	case parent == "":
+		return local
+	default:
+		return parent + "_" + local
+	}
+}
+
+func renderChildren(w io.Writer, node *resolver.ResolvedDocument, indent, namespace, baseDir string, expanded map[string]bool) {
+	for i, ref := range node.Sources {
+		child := ref.Child
+		last := i == len(node.Sources)-1
 		connector := "├── "
 		continuePrefix := "│   "
 		if last {
 			connector = "└── "
 			continuePrefix = "    "
 		}
-		fmt.Fprintln(w, prefix+connector+displayPath(child.AbsPath, baseDir))
-		if expanded[child.ID] {
+		label := displayPath(child.AbsPath, baseDir)
+		if ref.Node.Prefix != "" {
+			label += " [prefix: " + ref.Node.Prefix + "]"
+		}
+		fmt.Fprintln(w, indent+connector+label)
+		branchNamespace := childNamespace(namespace, ref.Node.Prefix)
+		branch := treeBranchID(child.ID, branchNamespace)
+		if expanded[branch] {
 			continue // shared dependency: show the reference, do not re-descend
 		}
-		expanded[child.ID] = true
-		renderChildren(w, child, prefix+continuePrefix, baseDir, expanded)
+		expanded[branch] = true
+		renderChildren(w, child, indent+continuePrefix, branchNamespace, baseDir, expanded)
 	}
 }
 

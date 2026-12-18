@@ -86,6 +86,22 @@ relocated directly above the surviving assignment (its origin is reported by
 Four policies are available via `--conflict`: `local-wins` (default, the rule
 above), `last-wins`, `first-wins`, and `error`.
 
+## Namespaced includes
+
+Add `prefix NAME` to an include to namespace every variable drawn in through
+that include:
+
+```dotenv
+include ./template/base.env.example prefix USER
+```
+
+A `HTTP_PORT=8080` in the included template is emitted as
+`USER_HTTP_PORT=8080`. Nested includes inherit the prefix and their own prefixes
+compose with it; the entry template itself stays unprefixed. Prefixing changes
+variable names before conflict resolution, leaves values and comments untouched,
+and works with optional includes, globs and quoted paths. See
+[`docs/syntax.md`](docs/syntax.md#include) for the full rules.
+
 ## CI/CD
 
 ```yaml

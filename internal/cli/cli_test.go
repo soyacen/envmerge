@@ -31,6 +31,9 @@ func fixture(t *testing.T) string {
 		"cyc/.b.env.example":        "include ./.a.env.example\nB=2\n",
 		"sec/.p.env.example":        "include ./db.env.example\n",
 		"sec/db.env.example":        "DB_PASSWORD=super-secret\n",
+		"pref/base.env.example":     "# Shared\nHTTP_PORT=8080\n",
+		"pref/wrapper.env.example":  "include ./base.env.example\n",
+		"pref/app.env.example":      "include ./wrapper.env.example prefix USER\ninclude ./wrapper.env.example prefix ADMIN\n",
 	}
 	for name, content := range files {
 		p := filepath.Join(dir, name)
@@ -134,6 +137,35 @@ func TestCLITreeCounts(t *testing.T) {
 	}
 	if !strings.Contains(out, "template/base.env.example") || !strings.Contains(out, "Variables:") {
 		t.Errorf("unexpected tree output:\n%s", out)
+	}
+}
+
+func TestCLIExplainPrefixedVariable(t *testing.T) {
+	dir := fixture(t)
+	chdir(t, dir)
+	code, out, errOut := run(t, "explain", "pref/app.env.example", "USER_HTTP_PORT")
+	if code != 0 {
+		t.Fatalf("explain exit=%d stderr=%s", code, errOut)
+	}
+	if !strings.Contains(out, "resolved value: 8080") || !strings.Contains(out, "pref/base.env.example") {
+		t.Errorf("unexpected explain output:\n%s", out)
+	}
+	if code, _, _ := run(t, "explain", "pref/app.env.example", "HTTP_PORT"); code != exitTemplate {
+		t.Errorf("the unprefixed key must not exist, exit=%d", code)
+	}
+}
+
+func TestCLITreeShowsPrefixScopes(t *testing.T) {
+	dir := fixture(t)
+	chdir(t, dir)
+	code, out, errOut := run(t, "tree", "pref/app.env.example")
+	if code != 0 {
+		t.Fatalf("tree exit=%d stderr=%s", code, errOut)
+	}
+	if strings.Count(out, "wrapper.env.example [prefix:") != 2 ||
+		strings.Count(out, "base.env.example") != 2 ||
+		!strings.Contains(out, "[prefix: USER]") || !strings.Contains(out, "[prefix: ADMIN]") {
+		t.Errorf("tree should show both prefix scopes:\n%s", out)
 	}
 }
 

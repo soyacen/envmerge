@@ -245,3 +245,41 @@ func TestSingleQuotedInclude(t *testing.T) {
 		t.Errorf("single-quoted include path = %q", doc.Nodes[0].IncludePath)
 	}
 }
+
+func TestParseIncludePrefix(t *testing.T) {
+	doc := nodes(t, "include ./base.env.example prefix USER\n"+
+		"include? \"./my config.env.example\" prefix API_V2\n"+
+		"include ./templates/*.env.example prefix SVC\n")
+	first, second, third := doc.Nodes[0], doc.Nodes[1], doc.Nodes[2]
+	if first.IncludePath != "./base.env.example" || first.Prefix != "USER" || first.Optional {
+		t.Errorf("plain prefixed include = %+v", first)
+	}
+	if second.IncludePath != "./my config.env.example" || second.Prefix != "API_V2" || !second.Optional {
+		t.Errorf("optional prefixed include = %+v", second)
+	}
+	if third.IncludePath != "./templates/*.env.example" || third.Prefix != "SVC" {
+		t.Errorf("glob prefixed include = %+v", third)
+	}
+}
+
+func TestParseIncludeWithoutPrefixLeavesItEmpty(t *testing.T) {
+	doc := nodes(t, "include \"./my prefix config.env.example\"\n")
+	if doc.Nodes[0].IncludePath != "./my prefix config.env.example" || doc.Nodes[0].Prefix != "" {
+		t.Errorf("include with 'prefix' in its path = %+v", doc.Nodes[0])
+	}
+}
+
+func TestParseIncludePrefixErrors(t *testing.T) {
+	for _, bad := range []string{
+		"include ./base.env.example prefix\n",
+		"include ./base.env.example prefix 1USER\n",
+		"include ./base.env.example prefix USER extra\n",
+		"include ./base.env.example prefx USER\n",
+		"include ./base.env.example prefix USER prefix ADMIN\n",
+		"include \"./my config.env.example\"prefix USER\n",
+	} {
+		if _, err := Parse("x", []byte(bad)); diagnostic.CodeOf(err) != diagnostic.ErrInvalidInclude {
+			t.Errorf("%q: expected ERR_INVALID_INCLUDE, got %v", bad, err)
+		}
+	}
+}

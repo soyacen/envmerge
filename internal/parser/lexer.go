@@ -149,26 +149,34 @@ func parseInline(remainder string) string {
 	return ""
 }
 
-// unquotePath parses the argument of an include directive, accepting an
-// optionally single- or double-quoted path (which may contain spaces).
-func unquotePath(s string) (string, error) {
+// splitIncludePath takes the path from an include argument and returns any
+// text that follows it. A quoted path may contain spaces; an unquoted path
+// ends at the first whitespace. The remainder is returned untrimmed so the
+// caller can distinguish an adjacent option from one separated by whitespace.
+func splitIncludePath(s string) (path, remainder string, err error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
-		return "", errors.New("include path is empty")
+		return "", "", errors.New("include path is empty")
 	}
 	if q := s[0]; q == '"' || q == '\'' {
-		if len(s) < 2 || s[len(s)-1] != q {
-			return "", errors.New("unterminated quoted include path")
+		end := -1
+		for i := 1; i < len(s); i++ {
+			if s[i] == q {
+				end = i
+				break
+			}
 		}
-		inner := s[1 : len(s)-1]
-		if inner == "" {
-			return "", errors.New("include path is empty")
+		if end < 0 {
+			return "", "", errors.New("unterminated quoted include path")
 		}
-		return inner, nil
+		path = s[1:end]
+		if path == "" {
+			return "", "", errors.New("include path is empty")
+		}
+		return path, s[end+1:], nil
 	}
-	// Unquoted path: take the first whitespace-delimited token.
-	if fields := strings.Fields(s); len(fields) > 0 {
-		return fields[0], nil
+	if end := strings.IndexAny(s, " \t"); end >= 0 {
+		return s[:end], s[end:], nil
 	}
-	return "", errors.New("include path is empty")
+	return s, "", nil
 }

@@ -1,7 +1,7 @@
 // Package resolver expands the include graph of a template into a tree,
-// assigning each document an include depth. It detects circular references,
-// honors shared (diamond) dependencies without re-reading files, supports
-// glob and optional includes, and enforces the root containment policy.
+// tracking include depth while reading. It detects circular references, honors
+// shared (diamond) dependencies without re-reading files, supports glob and
+// optional includes, and enforces the root containment policy.
 package resolver
 
 import (
@@ -16,13 +16,14 @@ import (
 )
 
 // ResolvedDocument is a template document together with its resolved children,
-// in declaration order. The tree shape is preserved so that the merger can apply
-// proximity ("就近") semantics per layer.
+// in declaration order. Documents are shared by physical file, while include
+// depth and prefix scope belong to each traversal path and are tracked by the
+// merger. The tree shape is preserved so that it can apply proximity ("就近")
+// semantics per layer.
 type ResolvedDocument struct {
 	Document *parser.Document
 	AbsPath  string
 	ID       string
-	Depth    int
 
 	Includes []*ResolvedDocument // resolved children in declaration order
 	Sources  []*IncludeRef       // the include directives that produced children
@@ -103,7 +104,7 @@ func (s *session) visit(ctx context.Context, path string, depth int, from *parse
 		return nil, err
 	}
 
-	rd := &ResolvedDocument{Document: doc, AbsPath: abs, ID: id, Depth: depth}
+	rd := &ResolvedDocument{Document: doc, AbsPath: abs, ID: id}
 	s.cache[id] = rd
 
 	frame := len(s.activeOrder)

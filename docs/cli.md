@@ -64,6 +64,10 @@ Variables: 28
 Overrides: 2
 ```
 
+An include with a prefix is shown as `path [prefix: NAME]`. Different prefix
+namespaces are separate expansion scopes, so the tree may expand the same
+template under more than one prefix.
+
 ### explain
 
 ```bash

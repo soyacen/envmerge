@@ -78,6 +78,128 @@ func TestOutputOrderIsFirstAppearance(t *testing.T) {
 	}
 }
 
+func TestIncludePrefixRenamesIncludedKeys(t *testing.T) {
+	files := map[string]string{
+		"api.env.example":  "include ./base.env.example prefix USER\nHTTP_PORT=9000\n",
+		"base.env.example": "HTTP_PORT=8080\nAPI_URL=http://localhost\nHEALTH_URL=http://localhost:${HTTP_PORT}\n",
+	}
+	m, err := build(t, files, "/api.env.example", ConflictLocalWins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"USER_HTTP_PORT=8080",
+		"USER_API_URL=http://localhost",
+		"USER_HEALTH_URL=http://localhost:${HTTP_PORT}",
+		"HTTP_PORT=9000",
+	}
+	if got := ordered(m); strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("variables = %v, want %v", got, want)
+	}
+	if _, err := build(t, files, "/api.env.example", ConflictError); err != nil {
+		t.Errorf("different effective names must not count as a duplicate: %v", err)
+	}
+}
+
+func TestNestedIncludePrefixesInheritAndCompose(t *testing.T) {
+	files := map[string]string{
+		"api.env.example":     "include ./service.env.example prefix USER\n",
+		"service.env.example": "include ./base.env.example\ninclude ./db.env.example prefix DB\nSERVICE=1\n",
+		"base.env.example":    "HOST=localhost\n",
+		"db.env.example":      "include ./creds.env.example\nPASSWORD=p\n",
+		"creds.env.example":   "SECRET=s\n",
+	}
+	m, err := build(t, files, "/api.env.example", ConflictLocalWins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"USER_HOST=localhost", "USER_DB_SECRET=s", "USER_DB_PASSWORD=p", "USER_SERVICE=1"}
+	if got := ordered(m); strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("variables = %v, want %v", got, want)
+	}
+}
+
+func TestSameFileCanBeIncludedUnderDifferentPrefixes(t *testing.T) {
+	files := map[string]string{
+		"api.env.example":  "include ./base.env.example prefix USER\ninclude ./base.env.example prefix ADMIN\ninclude ./base.env.example prefix USER\n",
+		"base.env.example": "# Shared defaults\nPORT=8080\n",
+	}
+	m, err := build(t, files, "/api.env.example", ConflictLocalWins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStream(t, m, []string{
+		"# Shared defaults", "USER_PORT=8080",
+		"# Shared defaults", "ADMIN_PORT=8080",
+	})
+	if got := ordered(m); strings.Join(got, "|") != "USER_PORT=8080|ADMIN_PORT=8080" {
+		t.Errorf("variables = %v", got)
+	}
+}
+
+func TestPrefixAppliesBeforeConflictResolution(t *testing.T) {
+	files := map[string]string{
+		"api.env.example":  "include ./base.env.example prefix USER\nUSER_PORT=9000\n",
+		"base.env.example": "PORT=8080\n",
+	}
+	m, err := build(t, files, "/api.env.example", ConflictLocalWins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ordered(m); strings.Join(got, "|") != "USER_PORT=9000" {
+		t.Errorf("variables = %v, want one effective USER_PORT resolved by local-wins", got)
+	}
+	if len(m.Overrides) != 1 || m.Overrides[0].Key != "USER_PORT" {
+		t.Errorf("override = %#v, want USER_PORT", m.Overrides)
+	}
+	if _, err := build(t, files, "/api.env.example", ConflictError); diagnostic.CodeOf(err) != diagnostic.ErrDuplicateVariable {
+		t.Errorf("error policy should see the effective-name collision, got %v", err)
+	}
+}
+
+func TestPrefixQualifiesUnsetAndRequired(t *testing.T) {
+	files := map[string]string{
+		"api.env.example":  "include ./base.env.example prefix USER\nTOKEN=root\n",
+		"base.env.example": "TOKEN=included\nPUBLIC=ok\nunset TOKEN\n",
+	}
+	m, err := build(t, files, "/api.env.example", ConflictLocalWins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ordered(m); strings.Join(got, "|") != "USER_PUBLIC=ok|TOKEN=root" {
+		t.Errorf("variables = %v, want only the prefixed TOKEN unset", got)
+	}
+	if strings.Join(m.Unset, "|") != "USER_TOKEN" {
+		t.Errorf("unset = %v, want [USER_TOKEN]", m.Unset)
+	}
+
+	required := map[string]string{
+		"api.env.example":  "include ./base.env.example prefix USER\nTOKEN=root\n",
+		"base.env.example": "required TOKEN\n",
+	}
+	_, err = build(t, required, "/api.env.example", ConflictLocalWins)
+	if diagnostic.CodeOf(err) != diagnostic.ErrRequiredMissing || !strings.Contains(err.Error(), "USER_TOKEN") {
+		t.Errorf("required should look for USER_TOKEN, got %v", err)
+	}
+}
+
+func TestPrefixConflictUsesCurrentTraversalDepth(t *testing.T) {
+	files := map[string]string{
+		"api.env.example":     "include ./wrapper.env.example\ninclude ./base.env.example prefix USER\n",
+		"wrapper.env.example": "include ./base.env.example prefix USER\nUSER_TOKEN=wrapper\n",
+		"base.env.example":    "TOKEN=base\n",
+	}
+	m, err := build(t, files, "/api.env.example", ConflictLocalWins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// base is first parsed at depth 2, then included directly at depth 1.
+	// Its later effective declaration is closer to the entry and must win.
+	if got := ordered(m); strings.Join(got, "|") != "USER_TOKEN=base" {
+		t.Errorf("variables = %v, want the depth-1 declaration to win", got)
+	}
+}
+
 func TestOverrideRecorded(t *testing.T) {
 	files := map[string]string{
 		"api.env.example":  "include ./base.env.example\nHTTP=8080\n",

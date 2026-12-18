@@ -88,6 +88,45 @@ include './template/my config.env.example'
 the `include`**, never against the process working directory. This is what makes
 recursive includes behave correctly regardless of where you run the tool.
 
+### Namespacing included variables
+
+Add `prefix NAME` after an include path to put the variables introduced by that
+include into a namespace:
+
+```dotenv
+include ./template/base.env.example prefix USER
+```
+
+If `base.env.example` declares `HTTP_PORT=8080`, the generated file contains
+`USER_HTTP_PORT=8080`. The prefix is joined to the original key with one `_`;
+its spelling and case are otherwise preserved.
+
+- The prefix covers the whole included subtree. A nested include without a
+  prefix inherits the surrounding namespace; a nested prefix composes with it,
+  so `USER` around a file that includes another with `prefix DB` produces
+  `USER_DB_*` names.
+- The entry template's own variables never receive a prefix. An unprefixed
+  include keeps the current namespace rather than resetting it.
+- Names in `unset` and `required` inside a prefixed include are namespaced too:
+  `unset TOKEN` there refers to `USER_TOKEN`. These directives still act on the
+  final effective name globally.
+- Only variable names change. Values and comments are copied verbatim, so a
+  value such as `${HTTP_PORT}` is **not** rewritten by a prefix.
+- The same template may be included under several prefixes. Each prefix is a
+  distinct contribution and keeps its own variables and comments; its comments
+  are deduplicated only when it is reached again in the same namespace.
+- Namespacing happens before conflicts are resolved. If a prefixed name still
+  matches another effective name, the normal `--conflict` rules apply.
+
+`prefix` requires a non-empty valid environment-variable name segment (it
+cannot start with a digit). The suffix is accepted with quoted paths, globs
+and optional includes; unrecognized or repeated trailing options are errors.
+
+```dotenv
+include? "./template/local.env.example" prefix APP
+include ./template/services/*.env.example prefix SVC
+```
+
 ## Directives (advanced)
 
 | Directive        | Meaning                                                       |
@@ -124,7 +163,8 @@ envmerge never touches the current process environment and never calls
   move from a losing declaration to the assignment that replaced it — so
   repeated runs are byte-identical and git diffs stay meaningful.
 - A template reached through several include paths (a diamond) contributes each
-  of its comment lines once.
+  of its comment lines once **within the same effective prefix namespace**.
+  Different prefix namespaces each get their own copy of its documentation.
 
 See the README for the full precedence rules (`就近原则`) and the `--conflict`
 policies.
